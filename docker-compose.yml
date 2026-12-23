@@ -1,0 +1,101 @@
+x-app: &app
+  image: on-call-agent:local
+  build:
+    context: .
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  restart: unless-stopped
+  depends_on:
+    pgvector:
+      condition: service_healthy
+
+x-app-env: &app-env
+  HOME: /tmp
+  ONCALL_MODE: demo
+  ONCALL_STORE: postgres
+  ONCALL_RAG: local
+  ONCALL_OSV_SOURCE: fixtures
+  ONCALL_DATA: /data
+  ONCALL_DB_HOST: pgvector
+  ONCALL_DB_PORT: "5432"
+  ONCALL_DB_USER: oncall
+  ONCALL_DB_NAME: oncall
+  ONCALL_DB_PASSWORD_FILE: /run/secrets/db_app_password
+  ONCALL_MAX_ACTIVE_RUNS: ${ONCALL_MAX_ACTIVE_RUNS:-4}
+  ONCALL_QUEUE_MAX_ATTEMPTS: ${ONCALL_QUEUE_MAX_ATTEMPTS:-3}
+  ONCALL_QUEUE_LEASE_SECONDS: ${ONCALL_QUEUE_LEASE_SECONDS:-30}
+  ONCALL_QUEUE_RETRY_SECONDS: ${ONCALL_QUEUE_RETRY_SECONDS:-5}
+  ONCALL_QUEUE_POLL_SECONDS: ${ONCALL_QUEUE_POLL_SECONDS:-0.5}
+
+services:
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      ONCALL_API_TOKEN_FILE: /run/secrets/api_token
+    secrets: [db_app_password, api_token]
+    networks: [backend, edge]
+    ports:
+      - "127.0.0.1:${ONCALL_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.workers.main"]
+    environment:
+      <<: *app-env
+    secrets: [db_app_password]
+    networks: [backend]
+    volumes:
+      - worker-data:/data
+    stop_grace_period: ${ONCALL_WORKER_STOP_GRACE:-150s}
+
+  pgvector:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_USER: oncall_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      POSTGRES_DB: oncall
+    secrets: [db_admin_password, db_app_password]
+    networks: [backend]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/10-oncall.sh:/docker-entrypoint-initdb.d/10-oncall.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "oncall", "-d", "oncall"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  sandbox-image:
+    profiles: [build-only]
+    image: on-call-agent-sandbox:local
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+
+networks:
+  backend:
+    internal: true
+  edge:
+
+secrets:
+  api_token:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/api_token
+  db_admin_password:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/db_admin_password
+  db_app_password:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/db_app_password
+
+volumes:
+  postgres-data:
+  worker-data:

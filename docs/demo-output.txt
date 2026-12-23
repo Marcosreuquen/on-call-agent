@@ -1,0 +1,19 @@
+booking-timeout-001 · demo · modelo simulado · recuperación local
+Ejecución 293496551b0e4744888349191be0e885 · received
+  normalize_incident
+  collect_evidence
+  retrieve_context
+  form_hypothesis
+  prepare_reproduction
+  run_baseline_test
+  generate_fix
+  validate_fix
+  prepare_pull_request
+  finalize
+Estado final · ready_for_review
+  baseline · exit 1 · trusted_demo_host
+  regression · exit 0 · trusted_demo_host
+  suite · exit 0 · trusted_demo_host
+PR · Handle provider timeouts in Booking Demo
+Publicación · disabled
+Artefacto · .oncall/293496551b0e4744888349191be0e885/pull-request.md

@@ -1,0 +1,38 @@
+# Optional live worker for an independently managed, mutual-TLS Docker daemon.
+services:
+  api:
+    environment:
+      ONCALL_MODE: connected
+      ONCALL_RAG: ${ONCALL_CONNECTED_RAG:-local}
+      ONCALL_OSV_SOURCE: ${ONCALL_CONNECTED_OSV_SOURCE:-fixtures}
+  worker:
+    environment:
+      ONCALL_MODE: connected
+      ONCALL_RAG: ${ONCALL_CONNECTED_RAG:-local}
+      ONCALL_OSV_SOURCE: ${ONCALL_CONNECTED_OSV_SOURCE:-fixtures}
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+      ONCALL_SANDBOX_MOUNT_ROOT: ${ONCALL_SANDBOX_REMOTE_DATA_DIR:?Set the shared scratch path on the sandbox daemon}
+      DOCKER_HOST: ${ONCALL_SANDBOX_DOCKER_HOST:?Set a dedicated tcp Docker endpoint}
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /run/docker-client
+    secrets: [openai_api_key]
+    networks: [backend, egress]
+    volumes:
+      - type: bind
+        source: ${ONCALL_CONNECTED_DATA_DIR:?Set the shared scratch path on this host}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ONCALL_SECRET_DIR:-.secrets}/docker-client
+        target: /run/docker-client
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  egress:
+
+secrets:
+  openai_api_key:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/openai_api_key

@@ -1,0 +1,5 @@
+FROM python:3.12.12-slim
+WORKDIR /work
+COPY requirements-sandbox.txt requirements.lock /tmp/
+RUN python -m pip install --no-cache-dir -c /tmp/requirements.lock -r /tmp/requirements-sandbox.txt
+USER 65534:65534

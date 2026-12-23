@@ -1,0 +1,5 @@
+{
+  "booking-timeout-001": [
+    {"timestamp":"2026-01-15T10:00:00Z","event":"upstream_timeout","exception":"ProviderTimeout","route":"/bookings","status":500}
+  ]
+}

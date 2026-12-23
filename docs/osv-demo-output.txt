@@ -1,0 +1,8 @@
+dependency-5626cd07dfdd4c638a87b77401dce254 · OSV · fixtures · recuperación local
+Ejecución b867cce464884216a4d259b164cc0ffb · received
+  scan_dependencies
+Estado final · ready_for_review
+Pines revisados · 3
+  example-booking-provider · 1.2.0 → 1.2.4
+  example-telemetry-sdk · 3.0.0 → revisión manual
+Artefacto · .oncall/b867cce464884216a4d259b164cc0ffb/dependency-review.md

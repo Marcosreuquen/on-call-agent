@@ -1,0 +1,8 @@
+-r requirements-sandbox.txt
+uvicorn==0.41.0
+langgraph==1.0.10
+langchain-openai==1.1.10
+mcp==1.26.0
+psycopg[binary]==3.3.3
+python-dotenv==1.2.1
+psycopg-pool==3.3.0

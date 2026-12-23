@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "alert": {
+    "alert_id": "booking-timeout-001",
+    "service": "booking-demo",
+    "severity": "high",
+    "summary": "HTTP 500 on booking after upstream timeout"
+  },
+  "missing_evidence": {"alert_id": "booking-timeout-no-logs"},
+  "expected": {
+    "runbook": "docs/timeout-runbook.md#L1",
+    "log": "fixtures/logs.json#/booking-timeout-001/0",
+    "labels": ["incident", "priority-high"],
+    "reviewers": ["booking-oncall-demo"],
+    "file_paths": ["app/main.py", "tests/test_oncall_timeout.py"],
+    "stages": [["baseline", 1], ["regression", 0], ["suite", 0]]
+  }
+}

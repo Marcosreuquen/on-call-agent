@@ -1,0 +1,6 @@
+{
+  "alert_id": "booking-timeout-001",
+  "service": "booking-demo",
+  "severity": "high",
+  "summary": "HTTP 500 on booking after upstream timeout"
+}

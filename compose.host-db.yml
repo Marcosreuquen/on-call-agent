@@ -1,0 +1,8 @@
+services:
+  pgvector:
+    networks: [backend, host-db]
+    ports:
+      - "127.0.0.1:${ONCALL_DB_HOST_PORT:-55432}:5432"
+
+networks:
+  host-db:

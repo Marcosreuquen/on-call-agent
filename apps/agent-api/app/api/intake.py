@@ -88,6 +88,7 @@ def routes(settings: Settings, monitors: Mapping[str, MonitorAdapter], authorize
         if alert.kind != "operational":
             raise HTTPException(422, "use_dependency_scans")
         alert.source = "api"
+        alert.observed_at = None
         ticket = await enqueue(request, background, alert, execute)
         if not ticket:
             raise HTTPException(429, "too_many_active_runs")

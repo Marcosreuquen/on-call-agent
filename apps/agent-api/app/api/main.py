@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.auth import incident_auth
 from app.api.intake import routes
 from app.config.settings import Settings, settings_from_env
-from app.integrations.monitoring import DEFAULT_MONITORS, MonitorAdapter
+from app.integrations.monitoring import MonitorAdapter, configured_monitors
 from app.persistence.factory import open_store
 
 
@@ -29,7 +29,7 @@ def create_app(settings: Settings | None = None,
             yield
 
     api = FastAPI(title="On-call Agent", version="0.3.0", lifespan=lifespan)
-    api.include_router(routes(settings, DEFAULT_MONITORS if monitors is None else monitors, authorize))
+    api.include_router(routes(settings, configured_monitors(settings) if monitors is None else monitors, authorize))
 
     @api.exception_handler(HTTPException)
     async def http_error(request, exc):
@@ -58,6 +58,11 @@ def create_app(settings: Settings | None = None,
                         ("GITHUB_TOKEN", settings.github_token if settings.publish else True),
                     ) if settings.mode == "connected" and not value
                 ]}
+
+    @api.get("/incidents", dependencies=[Depends(authorize)])
+    def recent_incidents(request: Request, source: Annotated[str, Query(pattern=r"^[a-z][a-z0-9-]{0,31}$")],
+                         limit: Annotated[int, Query(ge=1, le=50)] = 20):
+        return request.app.state.store.recent(source, limit)
 
     @api.get("/incidents/{incident_id}", dependencies=[Depends(authorize)])
     def get_incident(request: Request, incident_id: str):

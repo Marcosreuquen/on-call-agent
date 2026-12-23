@@ -1,0 +1,22 @@
+# Optional publication to an explicitly authorized Booking Demo repository.
+x-publish: &publish
+  ONCALL_MODE: connected
+  ONCALL_PUBLISH: "true"
+  ONCALL_GITHUB_REPO: ${ONCALL_GITHUB_REPO:?Set the authorized owner/repository}
+  ONCALL_GITHUB_BASE: ${ONCALL_GITHUB_BASE:-main}
+  ONCALL_ASSIGNEES: ${ONCALL_ASSIGNEES:-}
+  ONCALL_LABELS_HIGH: ${ONCALL_LABELS_HIGH:-}
+  ONCALL_LABELS_MEDIUM: ${ONCALL_LABELS_MEDIUM:-}
+  ONCALL_REVIEWERS: ${ONCALL_REVIEWERS:-}
+services:
+  api:
+    environment:
+      <<: *publish
+  worker:
+    environment:
+      <<: *publish
+      GITHUB_TOKEN_FILE: /run/secrets/github_token
+    secrets: [github_token]
+secrets:
+  github_token:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/github_token

@@ -21,6 +21,7 @@ def review_rules(alert: Alert, settings: Settings) -> dict:
         "labels": [item.strip() for item in labels.split(",") if item.strip()]
                   if labels else selected.get("labels", []),
         "reviewers": suggested,
+        "assignees": [item.strip() for item in (settings.assignees or "").split(",") if item.strip()],
         "reviewer_source": "configuration" if reviewers else "fictional_demo_rule" if suggested else None,
     }
 
@@ -42,6 +43,7 @@ def markdown(alert: Alert, identifier: str, summary: PullRequestSummary, hypothe
     )
     labels = ", ".join(_single_line(item) for item in review["labels"]) or "none configured"
     reviewers = ", ".join(_single_line(item) for item in review["reviewers"]) or "none configured"
+    assignees = ", ".join(_single_line(item) for item in review.get("assignees", [])) or "none configured"
     return f"""## Incident
 `{alert.alert_id}` · `{identifier}` · `{alert.service}` · {_single_line(alert.summary)}
 
@@ -70,6 +72,7 @@ The timeout regression asserted HTTP 504 and observed HTTP 500 before the change
 Severity from the alert · {review["severity"]}
 Labels requested by policy · {labels}
 Reviewers suggested by policy · {reviewers}
+Assignees requested by policy · {assignees}
 See the execution's publication log for confirmed operations.
 """
 

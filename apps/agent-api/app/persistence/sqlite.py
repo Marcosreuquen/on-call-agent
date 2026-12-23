@@ -38,6 +38,8 @@ class Store:
             if "dedupe_key" not in columns:
                 db.execute("ALTER TABLE runs ADD COLUMN dedupe_key TEXT")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS runs_dedupe ON runs(dedupe_key)")
+            db.execute("""CREATE INDEX IF NOT EXISTS runs_source
+                          ON runs(json_extract(alert, '$.source'), created_at DESC, id DESC)""")
 
     @contextmanager
     def db(self):
@@ -81,6 +83,16 @@ class Store:
             db.execute("INSERT INTO events(run_id,at,node,type,data) VALUES (?,?,?,?,?)",
                        (identifier, at, node, event_type, json.dumps(data)))
         logger.info(json.dumps({"execution_id": identifier, "node": node, "type": event_type, "at": at, **data}))
+
+    def recent(self, source, limit):
+        with self.db() as db:
+            rows = db.execute(
+                """SELECT id, status, created_at, json_extract(alert, '$.alert_id') AS alert_id,
+                          json_extract(alert, '$.service') AS service FROM runs
+                   WHERE json_extract(alert, '$.source') = ? ORDER BY created_at DESC, id DESC LIMIT ?""",
+                (source, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get(self, identifier):
         with self.db() as db:

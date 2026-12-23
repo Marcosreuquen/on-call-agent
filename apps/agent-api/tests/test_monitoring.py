@@ -94,3 +94,36 @@ def test_webhook_capacity_retry_keeps_accepted_incident(tmp_path):
         prior, new = retry.json()["accepted"]
     assert prior["duplicate"] and not new["duplicate"]
     assert prior["incident_id"] == first.json()["accepted"][0]["incident_id"]
+
+
+def test_grafana_uses_live_evidence_near_alert_and_excludes_request_data():
+    import asyncio
+    import json
+
+    import httpx
+
+    from app.integrations.monitoring import GrafanaAdapter
+
+    event = {
+        "id": "a" * 32, "timestamp": "2026-01-01T10:00:00Z", "event": "upstream_timeout",
+        "exception": "ProviderTimeout", "status": 500, "route": "/bookings",
+        "reference": "private-booking-reference",
+    }
+
+    def respond(request):
+        assert request.url == httpx.URL("http://booking:8000/_lab/timeouts")
+        return httpx.Response(200, json=[
+            {**event, "timestamp": "2026-01-01T09:50:00Z"},
+            {**event, "id": "b" * 32, "route": "/unrelated"},
+            event,
+        ])
+
+    adapter = GrafanaAdapter("http://booking:8000/_lab/timeouts", transport=httpx.MockTransport(respond))
+    alert = adapter.alerts({"alerts": [{
+        "status": "firing", "fingerprint": "booking-lab", "startsAt": "2026-01-01T10:00:10Z",
+        "labels": {"service": "booking-demo"},
+    }]})[0]
+    evidence = asyncio.run(adapter.evidence(alert))
+    assert [item.ref for item in evidence] == ["monitor/booking-live/" + "a" * 32]
+    assert json.loads(evidence[0].text)["status"] == 500
+    assert "private-booking-reference" not in evidence[0].text

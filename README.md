@@ -47,7 +47,7 @@ flowchart TD
 | PostgreSQL / SQLite | Estado, resultados y eventos. La demo autónoma usa SQLite. |
 | OSV | Cruza pines PyPI, interpreta intervalos publicados y reconsulta versiones candidatas. |
 
-[Documento de arquitectura](docs/architecture.md) · [Diseño de los evals](evals/README.md) · [Contrato de Booking Demo](apps/booking-demo/docs/architecture.md)
+[Documento de arquitectura](docs/architecture.md) · [Integrar otro servicio](docs/integration.md) · [Diseño de los evals](evals/README.md) · [Contrato de Booking Demo](apps/booking-demo/docs/architecture.md)
 
 ## Despliegue con Docker Compose
 
@@ -59,7 +59,13 @@ docker compose up -d --build --wait
 Este comando inicia la API autenticada, el worker durable y PostgreSQL. La API queda
 disponible en loopback. La guía explica cómo cargar los secretos, probar el encolado
 antes de arrancar un worker y habilitar un entorno conectado.
-[Guía de despliegue](docs/deployment.md)
+[Guía de despliegue](docs/deployment.md) · [Notificaciones y revisión de PR](docs/notifications.md)
+
+## Laboratorio con Grafana
+
+El [laboratorio de incidentes](docs/grafana-lab.md) agrega Booking, Prometheus y Grafana
+a Docker Compose. Un timeout observado dispara un webhook autenticado. El agente usa
+la telemetría de esa ejecución y valida una corrección antes de preparar el PR.
 
 ## Inicio rápido
 

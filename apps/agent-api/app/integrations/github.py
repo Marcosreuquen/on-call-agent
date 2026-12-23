@@ -9,6 +9,7 @@ from app.domain.incidents import Alert, Blocked
 from app.sandbox.runner import REGRESSION, SOURCE
 
 PREFIX = "apps/booking-demo/"
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 
 
 def blob_id(content: str) -> str:
@@ -55,8 +56,11 @@ class Publisher:
         existing = (await self.request("find_existing_pr", "GET", "/pulls",
                                        params={"head": f"{owner}:{branch}", "state": "all", "per_page": 1})).json()
         if existing:
-            self.save(status="existing_pr", url=existing[0]["html_url"], number=existing[0]["number"],
-                      draft=existing[0]["draft"])
+            pr = existing[0]
+            self.save(status="existing_pr", url=pr["html_url"], number=pr["number"], draft=pr["draft"],
+                      state=pr.get("state"))
+            if pr["draft"] and pr.get("state") == "open":
+                await self.assign(pr["number"], proposal["review"], existing=True)
             return
 
         base_branch = quote(settings.github_base, safe="")
@@ -98,7 +102,7 @@ class Publisher:
             raise Blocked("GitHub did not confirm draft status.")
         await self.assign(pr["number"], proposal["review"])
 
-    async def assign(self, number, review):
+    async def assign(self, number, review, *, existing=False):
         available = []
         missing = []
         issues = False
@@ -123,7 +127,25 @@ class Publisher:
                 issues |= set(applied) != set(available)
             except Blocked:
                 issues = True
-        users = [name for name in review["reviewers"] if re.fullmatch(r"[A-Za-z\d][A-Za-z\d-]{0,38}", name)]
+        requested = {name.casefold(): name for name in review.get("assignees", [])}
+        pending = set(requested)
+        if requested:
+            valid = [name for name in requested.values() if LOGIN.fullmatch(name)][:10]
+            if valid:
+                try:
+                    response = await self.request(
+                        "add_assignees", "POST", f"/issues/{number}/assignees",
+                        expected=(201,), json={"assignees": valid},
+                    )
+                    assigned = [item["login"] for item in response.json().get("assignees", [])
+                                if item["login"].casefold() in requested]
+                    pending.difference_update(name.casefold() for name in assigned)
+                    self.save(assignees_confirmed=assigned)
+                except Blocked:
+                    pass
+            self.save(assignees_pending=[name for key, name in requested.items() if key in pending])
+            issues |= bool(pending)
+        users = [name for name in review["reviewers"] if LOGIN.fullmatch(name)]
         teams = [name.removeprefix("team:") for name in review["reviewers"]
                  if re.fullmatch(r"team:[A-Za-z\d][A-Za-z\d-]{0,79}", name)]
         issues |= len(users) + len(teams) != len(review["reviewers"])
@@ -138,7 +160,10 @@ class Publisher:
                 issues |= bool(set(users) - set(actual_users) or set(teams) - set(actual_teams))
             except Blocked:
                 issues = True
-        self.save(status="draft_with_pending_review_metadata" if issues or missing else "draft_opened")
+        metadata_pending = bool(issues or missing)
+        status = ("draft_with_pending_review_metadata" if metadata_pending else
+                  "existing_pr" if existing else "draft_opened")
+        self.save(status=status, review_metadata="pending" if metadata_pending else "applied")
 
 
 async def publish(settings: Settings, alert: Alert, proposal: dict, manifest: dict, files: dict,

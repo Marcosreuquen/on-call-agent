@@ -10,8 +10,11 @@ from psycopg_pool import PoolTimeout
 from app.config.settings import settings_from_env
 from app.domain.dependencies import ScanRequest
 from app.domain.incidents import Status, TERMINAL
-from app.integrations.monitoring import DEFAULT_MONITORS
+from app.integrations.monitoring import configured_monitors
+from app.integrations.notification_adapters import configured_notifier
+from app.integrations.notifications import completion_message
 from app.persistence.factory import open_store
+from app.persistence.outbox import Outbox
 from app.persistence.queue import AttemptStore, LeaseLost, PostgresQueue
 
 LOGGER = logging.getLogger("oncall.worker")
@@ -58,7 +61,9 @@ class Worker:
         self.settings = settings
         self.queue = PostgresQueue(store, settings.queue_lease_seconds)
         self.handler = handler
-        self.monitors = DEFAULT_MONITORS if monitors is None else monitors
+        self.monitors = configured_monitors(settings) if monitors is None else monitors
+        self.notifier = configured_notifier(settings)
+        self.outbox = Outbox(store.pool, self.notifier.destination) if self.notifier else None
 
     async def _heartbeat(self, job):
         while True:
@@ -72,11 +77,23 @@ class Worker:
             raise RuntimeError("Execution did not produce a terminal result.")
         return attempt.result
 
+    async def deliver_notification(self):
+        if self.outbox is None:
+            return False
+        message = await asyncio.to_thread(self.outbox.claim)
+        if not message:
+            return False
+        delivery = await self.notifier.send(message["payload"])
+        confirmed = await asyncio.to_thread(self.outbox.finish, message, delivery)
+        LOGGER.info("Completion notification %s · run %s · %s",
+                    self.notifier.channel, message["run_id"], delivery.status if confirmed else "lease_lost")
+        return True
+
     async def process_one(self):
         await asyncio.to_thread(self.queue.recover)
         job = await asyncio.to_thread(self.queue.claim)
         if job is None:
-            return False
+            return await self.deliver_notification()
         tasks = []
         try:
             attempt = AttemptStore(self.queue, job, self.store.directory)
@@ -100,10 +117,14 @@ class Worker:
             await asyncio.gather(*tasks, return_exceptions=True)
 
         result = {**result, "queue_attempt": job.attempt}
+        message = completion_message(job, result, self.settings.github_repo) if self.notifier else None
+        notification = (self.notifier.destination, message) if message else None
         try:
-            await asyncio.to_thread(self.queue.finish, job, result)
+            await asyncio.to_thread(self.queue.finish, job, result, notification)
         except LeaseLost:
             LOGGER.warning("Attempt %s expired before acknowledgement", job.identifier)
+            return True
+        await self.deliver_notification()
         return True
 
     async def serve(self, stop):

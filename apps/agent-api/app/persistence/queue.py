@@ -6,6 +6,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from app.domain.incidents import Alert, Status, TERMINAL
+from app.persistence.outbox import enqueue
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -109,13 +110,15 @@ class PostgresQueue:
         db.execute("""UPDATE oncall_runs SET status=%s,node='finalize',result=%s,
                       updated_at=clock_timestamp() WHERE id=%s""", (result["status"], Jsonb(result), identifier))
 
-    def finish(self, job, result):
+    def finish(self, job, result, notification=None):
         with self.pool.connection() as db:
             row = self._owned(db, job)
             if result["status"] == Status.FAILED:
                 self._failure(db, row, result)
             else:
                 self._complete(db, row, result, "done")
+                if notification is not None:
+                    enqueue(db, *notification)
                 _event(db, job.identifier, "queue", "acknowledged",
                        {"alert_id": job.alert.alert_id, "queue_attempt": job.attempt, "status": result["status"]})
 

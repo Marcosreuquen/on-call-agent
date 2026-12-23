@@ -209,6 +209,7 @@ class Workflow:
                         state["evidence"] + state["retrieved"], state["tests"], modified, review, self.settings.mode)
         publication = {"status": "disabled", "operations": []}
         proposal = {"title": redact(" ".join(summary.title.split())).replace("@", "＠"),
+                    "summary": redact(" ".join(summary.summary.split())),
                     "body": body, "diff": diff, "files": modified, "review": review,
                     "validation": [test.public() for test in state["tests"]], "publication": publication}
         state["proposal"] = proposal

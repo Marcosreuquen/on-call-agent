@@ -10,14 +10,15 @@ from app.integrations.github import PREFIX, blob_id, publish
 from app.sandbox.runner import REGRESSION, SOURCE, snapshot
 
 
-@pytest.mark.parametrize("variant", ["success", "existing", "missing_label", "review_denied", "draft_denied", "base_changed"])
+@pytest.mark.parametrize("variant", ["success", "existing", "closed", "missing_label", "review_denied", "assignee_missing",
+                                               "draft_denied", "base_changed"])
 def test_github_draft_contract(variant):
     original = snapshot(BOOKING)
     alert = Alert.model_validate_json((BOOKING / "fixtures/alerts.json").read_text())
     settings = Settings(mode="connected", publish=True, github_repo="owner/repo", github_token="mock")
     files = {SOURCE: "replacement", REGRESSION: "regression"}
     proposal = {"publication": {"operations": []}, "title": "Booking fix", "body": "Validated evidence", "files": list(files),
-                "review": {"labels": ["incident"], "reviewers": ["alice", "team:booking"]}}
+                "review": {"labels": ["incident"], "reviewers": ["alice", "team:booking"], "assignees": ["Owner"]}}
     requests = []
     checkpoints = []
 
@@ -29,7 +30,8 @@ def test_github_draft_contract(variant):
         data = json.loads(request.content) if request.content else {}
         if request.method == "GET" and path == "/pulls":
             return httpx.Response(200, json=[{"html_url": "https://github.com/owner/repo/pull/7",
-                                              "number": 7, "draft": True}] if variant == "existing" else [])
+                                              "number": 7, "draft": True, "state": "closed" if variant == "closed" else "open"}]
+                                  if variant in {"existing", "closed"} else [])
         if path == "/git/ref/heads/main":
             return httpx.Response(200, json={"object": {"sha": "base"}})
         if path == "/git/commits/base":
@@ -60,6 +62,9 @@ def test_github_draft_contract(variant):
         if path == "/issues/7/labels":
             assert data == {"labels": ["incident"]}
             return httpx.Response(200, json=[{"name": "incident"}])
+        if path == "/issues/7/assignees":
+            assert data == {"assignees": ["Owner"]}
+            return httpx.Response(201, json={"assignees": [] if variant == "assignee_missing" else [{"login": "owner"}]})
         if path == "/pulls/7/requested_reviewers":
             assert data == {"reviewers": ["alice"], "team_reviewers": ["booking"]}
             return httpx.Response(403) if variant == "review_denied" else httpx.Response(
@@ -82,9 +87,15 @@ def test_github_draft_contract(variant):
         assert publication["status"] == "draft_opened"
         assert publication["labels_confirmed"] == ["incident"]
         assert publication["reviewers_confirmed"] == ["alice"]
-    elif variant == "existing":
+        assert publication["assignees_confirmed"] == ["owner"]
+        assert publication["assignees_pending"] == []
+    elif variant in {"existing", "closed"}:
         assert publication["status"] == "existing_pr"
-        assert len(requests) == 1
+        assert ("POST", "/pulls") not in requests
+        if variant == "existing":
+            assert publication["assignees_confirmed"] == ["owner"]
+        else:
+            assert len(requests) == 1
     elif variant == "base_changed":
         assert publication["status"] == "blocked"
         assert all(method == "GET" for method, _ in requests)
@@ -95,6 +106,8 @@ def test_github_draft_contract(variant):
     else:
         assert publication["status"] == "draft_with_pending_review_metadata"
         assert publication["draft"]
+        if variant == "assignee_missing":
+            assert publication["assignees_pending"] == ["Owner"]
         if variant == "missing_label":
             assert publication["labels_unavailable"] == ["incident"]
             assert ("POST", "/issues/7/labels") not in requests

@@ -1,0 +1,55 @@
+services:
+  api:
+    environment:
+      ONCALL_WEBHOOK_TOKEN_FILE: /run/secrets/grafana_webhook_token
+    secrets: [grafana_webhook_token]
+
+  worker:
+    environment:
+      ONCALL_GRAFANA_EVIDENCE_URL: http://booking:8000/_lab/timeouts
+
+  booking:
+    image: on-call-agent:local
+    build:
+      context: .
+    command: ["python", "-m", "uvicorn", "lab:app", "--app-dir", "/opt/oncall/apps/booking-demo", "--host", "0.0.0.0", "--port", "8000"]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [backend, edge]
+    ports:
+      - "127.0.0.1:${ONCALL_BOOKING_PORT:-18081}:8000"
+
+  prometheus:
+    image: prom/prometheus:v3.5.1
+    networks: [backend]
+    volumes:
+      - ./deploy/prometheus/lab.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['export ONCALL_WEBHOOK_TOKEN="$$(cat /run/secrets/grafana_webhook_token)"; exec /run.sh']
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    secrets: [grafana_webhook_token, grafana_admin_password]
+    networks: [backend, edge]
+    volumes:
+      - ./deploy/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deploy/grafana/alerting:/etc/grafana/provisioning/alerting:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${ONCALL_GRAFANA_PORT:-13000}:3000"
+
+secrets:
+  grafana_webhook_token:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/grafana_webhook_token
+  grafana_admin_password:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/grafana_admin_password
+
+volumes:
+  grafana-data:

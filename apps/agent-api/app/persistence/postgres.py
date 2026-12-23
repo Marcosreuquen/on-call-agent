@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.domain.incidents import Status, TERMINAL
+from app.persistence.outbox import MIGRATION as NOTIFICATION_MIGRATION
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS oncall_runs (
 );
 ALTER TABLE oncall_runs ADD COLUMN IF NOT EXISTS dedupe_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS oncall_runs_dedupe ON oncall_runs(dedupe_key);
+CREATE INDEX IF NOT EXISTS oncall_runs_source ON oncall_runs((alert->>'source'), created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS oncall_runs_active ON oncall_runs(expires_at)
     WHERE status IN ('received','investigating','reproducing','fixing','validating');
 CREATE TABLE IF NOT EXISTS oncall_events (
@@ -84,6 +86,7 @@ class PostgresStore:
             with self.pool.connection() as db:
                 db.execute("SELECT pg_advisory_xact_lock(523269399, 1)")
                 db.execute(MIGRATION)
+                db.execute(NOTIFICATION_MIGRATION)
         except Exception:
             self.pool.close()
             raise
@@ -140,6 +143,14 @@ class PostgresStore:
                        (identifier, node, event_type, Jsonb(data)))
         LOGGER.info(json.dumps({"execution_id": identifier, "node": node, "type": event_type,
                                 "at": datetime.now(UTC).isoformat(), **data}))
+
+    def recent(self, source, limit):
+        with self.pool.connection() as db:
+            return db.execute(
+                """SELECT id, status, created_at, alert->>'alert_id' AS alert_id, alert->>'service' AS service
+                   FROM oncall_runs WHERE alert->>'source' = %s
+                   ORDER BY created_at DESC, id DESC LIMIT %s""", (source, limit),
+            ).fetchall()
 
     def get(self, identifier):
         with self.pool.connection() as db:

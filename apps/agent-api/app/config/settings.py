@@ -15,6 +15,7 @@ class Settings(BaseModel):
     store: Literal["auto", "sqlite", "postgres"] = "auto"
     osv_source: Literal["fixtures", "live"] = "fixtures"
     webhook_token: SecretStr | None = None
+    grafana_evidence_url: str | None = None
     api_token: SecretStr | None = Field(default=None, min_length=24)
     queue_max_attempts: int = Field(3, ge=1, le=8)
     queue_lease_seconds: int = Field(30, ge=5, le=300)
@@ -57,6 +58,12 @@ class Settings(BaseModel):
     labels_high: str | None = None
     labels_medium: str | None = None
     reviewers: str | None = None
+    assignees: str | None = None
+    notification_channel: Literal["slack", "google_chat", "teams", "discord", "webhook", "email"] | None = None
+    notification_webhook_url: SecretStr | None = None
+    notification_email_key: SecretStr | None = None
+    notification_email_from: str | None = None
+    notification_email_to: str | None = None
 
 
 def _read_secret(path: str, name: str) -> str:
@@ -78,7 +85,9 @@ def settings_from_env() -> Settings:
     keys = {field: f"ONCALL_{field.upper()}" for field in Settings.model_fields}
     keys.update(openai_api_key="OPENAI_API_KEY", github_token="GITHUB_TOKEN")
     values = {field: available[key] for field, key in keys.items() if available.get(key)}
-    for field in ("api_token", "webhook_token", "openai_api_key", "github_token", "dsn"):
+
+    for field in ("api_token", "webhook_token", "openai_api_key", "github_token", "dsn",
+                  "notification_webhook_url", "notification_email_key"):
         key = keys[field]
         if path := available.get(f"{key}_FILE"):
             if field in values:

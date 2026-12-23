@@ -1,0 +1,13 @@
+# Combine with the connected worker and publication overlays.
+services:
+  worker:
+    environment:
+      ONCALL_NOTIFICATION_CHANNEL: email
+      ONCALL_NOTIFICATION_EMAIL_KEY_FILE: /run/secrets/notification_email_key
+      ONCALL_NOTIFICATION_EMAIL_FROM: ${ONCALL_NOTIFICATION_EMAIL_FROM:?Set the verified sender address}
+      ONCALL_NOTIFICATION_EMAIL_TO: ${ONCALL_NOTIFICATION_EMAIL_TO:?Set the recipient address}
+    secrets: [notification_email_key]
+
+secrets:
+  notification_email_key:
+    file: ${ONCALL_SECRET_DIR:-.secrets}/notification_email_key

@@ -26,6 +26,7 @@ class Alert(BaseModel):
     summary: str = Field(min_length=1, max_length=300)
     kind: Literal["operational", "dependency"] = "operational"
     source: str = Field("api", pattern=r"^[a-z][a-z0-9-]{0,31}$")
+    observed_at: str | None = Field(default=None, max_length=64)
 
 
 class Evidence(BaseModel):

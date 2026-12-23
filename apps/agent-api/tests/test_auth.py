@@ -40,3 +40,12 @@ def test_webhook_and_api_require_different_tokens(tmp_path):
     with pytest.raises(RuntimeError, match="separate tokens"):
         with TestClient(create_app(Settings(data=tmp_path, api_token=TOKEN, webhook_token=TOKEN))):
             pytest.fail("Incident API started with a reused webhook token.")
+
+
+def test_incident_list_requires_authentication(tmp_path):
+    with TestClient(create_app(Settings(data=tmp_path, api_token=TOKEN))) as client:
+        response = client.get("/incidents", params={"source": "grafana"})
+        assert response.status_code == 401
+        response = client.get("/incidents", params={"source": "grafana"},
+                              headers={"Authorization": f"Bearer {TOKEN}"})
+        assert response.status_code == 200 and response.json() == []

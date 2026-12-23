@@ -171,7 +171,8 @@ store = PostgresStore(settings)
 asyncio.run(Worker(store, settings, handler=interrupted).process_one())
 """
     env = {**os.environ, "PYTHONPATH": str(ROOT / "apps/agent-api"), "ONCALL_STORE": "postgres",
-           "ONCALL_DSN": postgres_settings.dsn.get_secret_value(), "ONCALL_DATA": str(postgres_settings.data),
+           "ONCALL_DSN": postgres_settings.dsn.get_secret_value(), "ONCALL_DSN_FILE": "",
+           "ONCALL_DB_PASSWORD_FILE": "", "ONCALL_DATA": str(postgres_settings.data),
            "ONCALL_QUEUE_LEASE_SECONDS": "5"}
     with subprocess.Popen([sys.executable, "-c", script], cwd=ROOT, env=env,
                           stdout=subprocess.PIPE, text=True) as child:
@@ -243,3 +244,67 @@ def test_webhook_is_enqueued_and_deduplicated(postgres_settings, backend):
         assert backend.get(first["incident_id"])["queue"]["state"] == "queued"
     assert asyncio.run(Worker(backend, postgres_settings).process_one())
     assert backend.get(first["incident_id"])["result"]["status"] == "ready_for_review"
+
+
+def test_successful_draft_enqueues_and_delivers_outside_workflow(backend, postgres_settings, monkeypatch):
+    from app.integrations.notifications import Delivery
+    from app.persistence.outbox import Outbox
+
+    target = "https://github.com/owner/repo/pull/7"
+    calls = []
+
+    class Destination:
+        channel, destination = "webhook", "test-destination"
+
+        async def send(self, payload):
+            calls.append(payload)
+            # The terminal run and notification must be committed before external delivery.
+            assert backend.get(payload["incident_id"])["status"] == "ready_for_review"
+            return Delivery("sent", http_status=200)
+
+    async def handler(attempt, job, settings, monitors):
+        attempt.transition(job.identifier, Status.READY, "finalize", {
+            "status": Status.READY, "proposal": {"summary": "Handle timeout with 504",
+                "publication": {"url": target, "draft": True, "status": "draft_opened"}},
+        })
+
+    monkeypatch.setattr("app.workers.main.configured_notifier", lambda settings: Destination())
+    settings = postgres_settings.model_copy(update={"github_repo": "owner/repo"})
+    worker = Worker(backend, settings, handler=handler)
+    for _ in range(2):
+        identifier, created = backend.reserve(ALERT, "connected", job=PAYLOAD)
+        assert created and asyncio.run(worker.process_one())
+        assert backend.get(identifier)["status"] == "ready_for_review"
+    assert len(calls) == 1
+    assert calls[0]["pr_url"] == target and calls[0]["fix"] == "Handle timeout with 504"
+    assert Outbox(backend.pool, "test-destination").claim() is None
+    events = backend.events(calls[0]["incident_id"], 0, 100, ALERT.alert_id)
+    assert [event["type"] for event in events if event["node"] == "notification"] == ["queued", "sent"]
+
+
+def test_uncertain_delivery_is_not_resent_after_worker_loss(backend, postgres_settings):
+    from app.integrations.notifications import Delivery
+    from app.persistence.outbox import Outbox, enqueue
+
+    handle = queued(backend)
+    outbox = Outbox(backend.pool, "test-destination")
+    payload = {"incident_id": handle, "pr_url": "https://github.com/owner/repo/pull/8"}
+    with backend.pool.connection() as connection:
+        enqueue(connection, "test-destination", payload)
+    message = outbox.claim()
+    assert message is not None and outbox.claim() is None
+    assert outbox.finish(message, Delivery("retry", "Rate limited.", 429, 12))
+    assert outbox.claim() is None
+    with backend.pool.connection() as connection:
+        connection.execute("UPDATE oncall_notifications SET available_at=clock_timestamp() WHERE run_id=%s", (handle,))
+    message = outbox.claim()
+    assert message["attempts"] == 2
+    with backend.pool.connection() as connection:
+        connection.execute("""UPDATE oncall_notifications SET lease_until=clock_timestamp() - interval '1 second'
+                              WHERE run_id=%s""", (handle,))
+    assert outbox.claim() is None
+    assert not outbox.finish(message, Delivery("sent", http_status=200))
+    events = backend.events(handle, 0, 100, ALERT.alert_id)
+    assert [event["type"] for event in events if event["node"] == "notification"] == [
+        "queued", "retry_scheduled", "unconfirmed",
+    ]

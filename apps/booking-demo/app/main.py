@@ -1,7 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from .provider import reserve
+from .provider import reserve, ProviderTimeout
 
 app = FastAPI(title="Booking Demo")
 
@@ -12,5 +12,7 @@ class Booking(BaseModel):
 
 @app.post("/bookings", status_code=201)
 def create_booking(booking: Booking) -> dict[str, str]:
-    # Intentional defect for the on-call-agent lab.
-    return reserve(booking.reference)
+    try:
+        return reserve(booking.reference)
+    except ProviderTimeout:
+        raise HTTPException(status_code=504, detail='Booking provider timed out') from None

@@ -1,8 +1,10 @@
 # On-call Agent
 
-Recibe una alerta sobre Booking Demo, busca evidencia, reproduce un timeout y prepara un pull request para revisión humana. Booking Demo es una aplicación de laboratorio. Su defecto intencional deja escapar `ProviderTimeout` y devuelve HTTP 500. La corrección validada devuelve HTTP 504 con un mensaje público estable y conserva la ruta exitosa, HTTP 201.
+On-call Agent automatiza la investigación de incidentes operativos y prepara correcciones para revisión humana. Recibe alertas por una API autenticada o por webhooks de monitoreo, reúne evidencia de logs, runbooks e incidentes previos, y comprueba si el problema se puede reproducir. Cuando la evidencia alcanza, propone un cambio, lo prueba en una copia aislada y prepara un pull request con el diff y los resultados. Si una etapa queda bloqueada, registra el motivo en una traza consultable.
 
-El flujo operativo cubre el timeout de Booking Demo. Un segundo flujo revisa dependencias PyPI con OSV y entrega propuestas de actualización para revisión humana. La demo usa un modelo simulado, un proveedor de reservas simulado y evidencia ficticia. El intercambio MCP, la búsqueda local, el grafo, la escritura del diff y las pruebas son reales. El modo conectado usa OpenAI para generar la propuesta, ejecuta las pruebas en Docker y admite publicación optativa en GitHub.
+LangGraph coordina la investigación, MCP conecta las herramientas de contexto y RAG recupera documentación relevante. El despliegue separa la API del worker mediante una cola durable en PostgreSQL. En modo conectado, el agente usa OpenAI, valida los cambios en Docker y puede abrir un borrador en GitHub si la publicación está habilitada. Un flujo independiente consulta OSV y propone actualizaciones de dependencias PyPI para revisión.
+
+Booking Demo es el escenario de laboratorio incluido. Permite recorrer el flujo completo con un simulador determinista, evidencia ficticia y pruebas reales, sin configurar credenciales externas.
 
 ## Arquitectura
 
